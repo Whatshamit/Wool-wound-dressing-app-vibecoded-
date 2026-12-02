@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Wool Dressing Monitor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #E9EDE8;        /* felt grey-green */
+    --surface: #F8FAF7;
+    --ink: #1C2629;
+    --muted: #56636A;
+    --line: #C9D1CB;
+    --accent: #2E4A86;    /* indigo wool dye */
+    --accent-ink: #FFFFFF;
+    --moist: #9DB7E3;     /* humidity fill */
+    --ok: #26704F;
+    --warn: #9A5B00;
+    --bad: #A3261E;
+    box-sizing: border-box;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --bg: #151B1D;
+      --surface: #1F272A;
+      --ink: #EEF2EE;
+      --muted: #A3AFB4;
+      --line: #344045;
+      --accent: #8FA9E8;
+      --accent-ink: #10172A;
+      --moist: #2D4673;
+      --ok: #6FCB9C;
+      --warn: #E6AE55;
+      --bad: #F08C84;
+    }
+  }
+  *, *::before, *::after { box-sizing: inherit; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Atkinson Hyperlegible", "Segoe UI", system-ui, -apple-system, sans-serif;
+    font-size: 18px;
+    line-height: 1.45;
+  }
+  main { max-width: 560px; margin: 0 auto; padding: 20px 16px 40px; }
+
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+  h1 { font-size: 22px; margin: 0; }
+  .sensor-name { color: var(--muted); font-size: 16px; }
+
+  /* Connection */
+  .status {
+    display: flex; align-items: center; gap: 10px;
+    font-size: 18px; font-weight: 700; margin-bottom: 12px;
+  }
+  .dot { width: 14px; height: 14px; border-radius: 50%; background: var(--muted); flex: none; }
+  .status.live .dot { background: var(--ok); }
+  .status.waiting .dot { background: var(--warn); }
+  .status.off .dot { background: var(--bad); }
+
+  button {
+    font: inherit; font-weight: 700; font-size: 20px;
+    min-height: 64px; width: 100%;
+    border-radius: 14px; border: 2px solid var(--accent);
+    background: var(--accent); color: var(--accent-ink);
+    cursor: pointer;
+  }
+  button.quiet { background: transparent; color: var(--accent); }
+  button:focus-visible { outline: 4px solid var(--ink); outline-offset: 3px; }
+  button:disabled { opacity: .5; }
+
+  /* Readings: the main thing on screen */
+  .readings { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 20px 0 8px; }
+  .tile {
+    position: relative; overflow: hidden;
+    background: var(--surface);
+    border: 2px solid var(--line);
+    border-radius: 20px;
+    padding: 16px 16px 18px;
+    min-height: 190px;
+    display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .tile .label { font-size: 17px; color: var(--muted); position: relative; }
+  .tile .value {
+    position: relative;
+    font-size: clamp(56px, 18vw, 84px);
+    font-weight: 700; line-height: 1; letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+  }
+  .tile .unit { font-size: 0.38em; font-weight: 400; margin-left: 2px; letter-spacing: 0; }
+  /* humidity tile fills up like moisture soaking into the dressing */
+  .tile.humidity::before {
+    content: ""; position: absolute; left: 0; right: 0; bottom: 0;
+    height: var(--fill, 0%);
+    background: var(--moist);
+    transition: height .8s ease;
+  }
+  .tile .flag {
+    position: relative; font-size: 16px; font-weight: 700; color: var(--bad); min-height: 1.4em;
+  }
+  .readings.stale .value { color: var(--muted); }
+  .updated { color: var(--muted); font-size: 16px; margin: 0 0 24px; min-height: 1.4em; }
+
+  /* Notices */
+  section { margin-top: 28px; }
+  h2 { font-size: 19px; margin: 0 0 10px; }
+  .notices { list-style: none; margin: 0; padding: 0; }
+  .notices li {
+    border-left: 5px solid var(--warn);
+    background: var(--surface);
+    padding: 10px 12px; margin-bottom: 8px; border-radius: 0 10px 10px 0;
+  }
+  .notices li.bad { border-left-color: var(--bad); }
+  .notices time { color: var(--muted); font-size: 15px; display: block; }
+  .empty { color: var(--muted); margin: 0; }
+
+  /* Recent readings */
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); font-size: 16px; }
+  th { color: var(--muted); font-weight: 400; }
+  td.flagged { color: var(--bad); font-weight: 700; }
+
+  .saved { display: flex; flex-direction: column; gap: 10px; }
+  .saved p { margin: 0; }
+
+  .help {
+    background: var(--surface); border: 2px solid var(--bad); border-radius: 14px;
+    padding: 14px 16px; margin-bottom: 16px;
+  }
+  .help p { margin: 0; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .tile.humidity::before { transition: none; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Wool Dressing Monitor</h1>
+    <span class="sensor-name">Sensor WD-01</span>
+  </header>
+
+  <div class="help" id="noBluetooth" hidden>
+    <p>This page can’t use Bluetooth in this browser. On an iPhone, open it in the Bluefy app instead of Safari.</p>
+  </div>
+
+  <div class="status off" id="status"><span class="dot"></span><span id="statusText">Not connected</span></div>
+  <button id="connectBtn">Connect to sensor</button>
+
+  <div class="readings stale" id="readings">
+    <div class="tile">
+      <span class="label">Temperature</span>
+      <span class="flag" id="tempFlag"></span>
+      <span class="value" id="tempValue">–<span class="unit">°C</span></span>
+    </div>
+    <div class="tile humidity" id="humTile">
+      <span class="label">Humidity</span>
+      <span class="flag" id="humFlag"></span>
+      <span class="value" id="humValue">–<span class="unit">%</span></span>
+    </div>
+  </div>
+  <p class="updated" id="updated">No readings yet. Tap “Connect to sensor” to start.</p>
+
+  <section>
+    <h2>Problems spotted</h2>
+    <ul class="notices" id="notices"></ul>
+    <p class="empty" id="noticesEmpty">Nothing so far.</p>
+  </section>
+
+  <section>
+    <h2>Latest readings</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Time</th><th>°C</th><th>%</th><th>Check</th></tr></thead>
+        <tbody id="recent"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="saved">
+    <h2>Saved on this phone</h2>
+    <p id="savedCount">0 readings saved.</p>
+    <button class="quiet" id="clearBtn">Delete saved readings</button>
+  </section>
+</main>
+
+<script>
+// ---- Must match the Arduino sketch ----
+const SERVICE_UUID = "6e1f0001-5a3c-4b8e-9d2a-7c1e0b3f4a01";
+const READING_UUID = "6e1f0002-5a3c-4b8e-9d2a-7c1e0b3f4a01";
+
+// ---- Placeholder checks (not clinical limits) ----
+const TEMP_MIN = -10, TEMP_MAX = 60;      // outside this = sensor error
+const HUM_MIN = 0, HUM_MAX = 100;
+const JUMP_C = 5;                         // temperature change between two readings
+const STUCK_MINUTES = 10;                 // identical values for this long
+const STALE_SECONDS = 10;                 // no reading for this long = waiting
+
+const STORE_KEY = "wd01-readings";
+const MAX_SAVED = 20000;
+
+const FLAG_WORDS = {
+  ok: "OK",
+  missing: "Missing value",
+  out_of_range: "Impossible value",
+  implausible_jump: "Sudden jump",
+  stuck_value: "Value stuck"
+};
+
+const $ = id => document.getElementById(id);
+let device = null;
+let connected = false;
+let lastReadingAt = null;
+let lastSeq = null;
+let lastValid = null;          // {temp, hum}
+let stuckSince = null;
+let readings = [];
+let unsavedCount = 0;
+
+// ---------- Saved readings ----------
+try {
+  readings = JSON.parse(localStorage.getItem(STORE_KEY) || "[]");
+} catch (e) { readings = []; }
+
+function save() {
+  try {
+    if (readings.length > MAX_SAVED) readings = readings.slice(-MAX_SAVED);
+    localStorage.setItem(STORE_KEY, JSON.stringify(readings));
+    unsavedCount = 0;
+  } catch (e) {
+    addNotice("Couldn’t save readings on this phone. Storage may be full.", true);
+  }
+}
+window.addEventListener("pagehide", save);
+document.addEventListener("visibilitychange", () => { if (document.hidden) save(); });
+
+function showSavedCount() {
+  $("savedCount").textContent = `${readings.length.toLocaleString()} readings saved.`;
+}
+
+// ---------- Bluetooth ----------
+if (!navigator.bluetooth) {
+  $("noBluetooth").hidden = false;
+  $("connectBtn").disabled = true;
+}
+
+$("connectBtn").addEventListener("click", async () => {
+  try {
+    if (!device) {
+      device = await navigator.bluetooth.requestDevice({ filters: [{ services: [SERVICE_UUID] }] });
+      device.addEventListener("gattserverdisconnected", onDisconnected);
+    }
+    setStatus("waiting", "Connecting…");
+    const server = await device.gatt.connect();
+    const service = await server.getPrimaryService(SERVICE_UUID);
+    const ch = await service.getCharacteristic(READING_UUID);
+    ch.addEventListener("characteristicvaluechanged", e => {
+      handleMessage(new TextDecoder().decode(e.target.value));
+    });
+    await ch.startNotifications();
+    connected = true;
+    setStatus("waiting", "Connected, waiting for the first reading…");
+    $("connectBtn").hidden = true;
+  } catch (err) {
+    connected = false;
+    if (err.name === "NotFoundError") {
+      setStatus("off", "Not connected");
+    } else {
+      setStatus("off", "Couldn’t connect. Check the sensor is switched on and nearby, then try again.");
+    }
+  }
+});
+
+function onDisconnected() {
+  connected = false;
+  save();
+  setStatus("off", "Not connected. The values below are not live.");
+  $("readings").classList.add("stale");
+  $("connectBtn").textContent = "Reconnect";
+  $("connectBtn").hidden = false;
+  addNotice("Connection to the sensor was lost.", true);
+}
+
+function setStatus(kind, text) {
+  $("status").className = "status " + kind;
+  $("statusText").textContent = text;
+}
+
+// ---------- Readings ----------
+function handleMessage(text) {
+  // Format: seq,temperature,humidity,battery
+  const parts = text.trim().split(",");
+  const seq = parseInt(parts[0], 10);
+  const temp = parts[1] === "" || parts[1] === undefined ? null : parseFloat(parts[1]);
+  const hum  = parts[2] === "" || parts[2] === undefined ? null : parseFloat(parts[2]);
+  const now = new Date();
+
+  // Lost readings or a board restart
+  if (lastSeq !== null && !isNaN(seq)) {
+    if (seq > lastSeq + 1) {
+      const lost = seq - lastSeq - 1;
+      addNotice(`${lost} reading${lost === 1 ? "" : "s"} lost on the way to the phone.`, false);
+    } else if (seq <= lastSeq) {
+      addNotice("The sensor restarted.", false);
+    }
+  }
+  lastSeq = seq;
+
+  const flag = checkReading(temp, hum, now);
+  if (flag !== "ok") {
+    addNotice(`${FLAG_WORDS[flag]}: ${fmt(temp)} °C, ${fmt(hum)} %`, true);
+  }
+
+  readings.push([now.toISOString(), seq, temp, hum, flag]);
+  unsavedCount++;
+  if (unsavedCount >= 5) save();
+
+  lastReadingAt = now;
+  setStatus("live", "Connected, live");
+  $("readings").classList.remove("stale");
+  showReading(temp, hum, flag);
+  showRecent();
+  showSavedCount();
+}
+
+function checkReading(temp, hum, now) {
+  if (temp === null || hum === null || isNaN(temp) || isNaN(hum)) return "missing";
+  if (temp < TEMP_MIN || temp > TEMP_MAX || hum < HUM_MIN || hum > HUM_MAX) return "out_of_range";
+
+  let flag = "ok";
+  if (lastValid && Math.abs(temp - lastValid.temp) > JUMP_C) flag = "implausible_jump";
+
+  if (lastValid && temp === lastValid.temp && hum === lastValid.hum) {
+    if (stuckSince === null) stuckSince = now;
+    if (flag === "ok" && (now - stuckSince) >= STUCK_MINUTES * 60000) flag = "stuck_value";
+  } else {
+    stuckSince = null;
+  }
+
+  lastValid = { temp, hum };
+  return flag;
+}
+
+function showReading(temp, hum, flag) {
+  const badTemp = flag === "missing" ? temp === null : flag === "out_of_range" && (temp < TEMP_MIN || temp > TEMP_MAX);
+  const badHum  = flag === "missing" ? hum === null  : flag === "out_of_range" && (hum < HUM_MIN || hum > HUM_MAX);
+
+  // Never show an impossible or missing value as if it were real
+  $("tempValue").innerHTML = (badTemp ? "–" : temp.toFixed(1)) + '<span class="unit">°C</span>';
+  $("humValue").innerHTML  = (badHum  ? "–" : hum.toFixed(1))  + '<span class="unit">%</span>';
+  $("humTile").style.setProperty("--fill", badHum ? "0%" : Math.max(0, Math.min(100, hum)) + "%");
+
+  $("tempFlag").textContent = badTemp ? FLAG_WORDS[flag] : (flag === "implausible_jump" || flag === "stuck_value") ? FLAG_WORDS[flag] : "";
+  $("humFlag").textContent  = badHum ? FLAG_WORDS[flag] : flag === "stuck_value" ? FLAG_WORDS[flag] : "";
+}
+
+function showRecent() {
+  const rows = readings.slice(-8).reverse().map(([t, seq, temp, hum, flag]) => {
+    const time = new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    const cls = flag === "ok" ? "" : ' class="flagged"';
+    return `<tr><td>${time}</td><td>${fmt(temp)}</td><td>${fmt(hum)}</td><td${cls}>${FLAG_WORDS[flag] || flag}</td></tr>`;
+  });
+  $("recent").innerHTML = rows.join("");
+}
+
+function addNotice(text, bad) {
+  const li = document.createElement("li");
+  if (bad) li.className = "bad";
+  const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  li.innerHTML = `<time>${time}</time>`;
+  li.appendChild(document.createTextNode(text));
+  const list = $("notices");
+  list.prepend(li);
+  while (list.children.length > 20) list.lastChild.remove();
+  $("noticesEmpty").hidden = true;
+}
+
+function fmt(v) { return v === null || v === undefined || isNaN(v) ? "–" : Number(v).toFixed(1); }
+
+// ---------- "Updated … ago" and waiting check ----------
+setInterval(() => {
+  if (!lastReadingAt) return;
+  const secs = Math.round((Date.now() - lastReadingAt) / 1000);
+  const clock = lastReadingAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  if (connected) {
+    $("updated").textContent = `Last reading ${secs} s ago (${clock}).`;
+    if (secs > STALE_SECONDS) {
+      setStatus("waiting", "Connected, but no new readings");
+      $("readings").classList.add("stale");
+    }
+  } else {
+    $("updated").textContent = `Last reading at ${clock}. Not live.`;
+  }
+}, 1000);
+
+// ---------- Delete saved readings (tap twice, no holding) ----------
+let clearArmed = false, clearTimer = null;
+$("clearBtn").addEventListener("click", () => {
+  if (!clearArmed) {
+    clearArmed = true;
+    $("clearBtn").textContent = "Tap again to delete all saved readings";
+    clearTimer = setTimeout(() => {
+      clearArmed = false;
+      $("clearBtn").textContent = "Delete saved readings";
+    }, 4000);
+    return;
+  }
+  clearTimeout(clearTimer);
+  clearArmed = false;
+  readings = [];
+  save();
+  showRecent();
+  showSavedCount();
+  $("clearBtn").textContent = "Delete saved readings";
+});
+
+showRecent();
+showSavedCount();
+</script>
+</body>
+</html>
